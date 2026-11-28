@@ -2,6 +2,26 @@
 
 Turn a ward electoral-roll PDF into **searchable HTML, Excel (.xlsx), CSV, JSON and plain text** on your own computer. Upload one or more PDFs through the local browser app, or process files from the command line. Each download combines all selected PDFs into one file for that format. No village names, fixed ward numbers, historical rolls or personal research files are required.
 
+## GitHub Pages: process PDFs in the browser
+
+The static version uses PDF.js, browser canvas and Tesseract.js WebAssembly. Selected PDFs are read directly from the user's device, processed in a dedicated worker, and downloaded as HTML, Excel, CSV, JSON or text. There is no upload API, server-side job store, analytics or remote OCR service. All runtime engines, fonts and Hindi/English language models are served from the same site. Language models can be cached by the browser; PDF content and results are kept only in memory and cleared when the tab closes or the user clears results.
+
+Use a current browser with Web Workers, OffscreenCanvas and Web Crypto. Desktop browsers are recommended for large batches; device memory and speed affect OCR performance. Keep the tab open while processing. The browser version supports multiple PDFs, original source/page provenance, ward/serial/EPIC/mohalla readings, generated English search alternatives and provisional household links. Cancel stops the current batch; no partial result is offered as a completed batch.
+
+Build and preview it locally:
+
+```sh
+npm ci --include=optional
+npm run build:pages
+npm run preview:pages
+```
+
+Open `http://127.0.0.1:4173/electoral-roll-ocr/`. The first build downloads pinned, public Hindi and English models to the ignored `.cache/pages-assets/` directory. `dist/` contains only the explicit application asset allowlist, bundled third-party engines, public OCR models and licenses. The build never reads local PDFs, `input/`, `output/`, `exports/` or root-level OCR models. JavaScript entry points have content hashes to avoid mixing cached application versions.
+
+`.github/workflows/pages.yml` runs tests, builds `dist/` and deploys **only that directory** to GitHub Pages after pushes to `master`. In repository Settings → Pages, select **GitHub Actions** as the publishing source. No generated ward data is published. The workflow can also be started manually.
+
+The local Node application below remains available for command-line processing and workloads unsuitable for browser memory. Its localhost `/api/jobs` endpoints are not used by the Pages version.
+
 ## Quick start
 
 Install **Node.js 22.13+** (Node 24 recommended), then run:
@@ -74,7 +94,7 @@ Create a clean, shareable application archive with:
 npm run release
 ```
 
-The release builder copies an explicit allowlist: `src/`, `web/`, the synthetic test suite, `README.md` and package metadata with only the portable application commands. Local PDFs, OCR models, `input/`, `output/`, research scripts and private research documentation are excluded. Inspect the resulting archive with `tar -tzf electoral-roll-ocr-2.0.0.tgz`.
+The release builder copies an explicit allowlist: `src/`, `web/`, `browser/`, the two Pages build/preview scripts, the synthetic test suite, `README.md` and package metadata with only the portable application commands. Local PDFs, OCR models, `input/`, `output/`, research scripts and private research documentation are excluded. Inspect the resulting archive with `tar -tzf electoral-roll-ocr-2.0.0.tgz`.
 
 The repository starts with a fresh application-only history. Root ignore rules allow only application source, package metadata, documentation and synthetic tests to be added. Personal research files, source PDFs and generated outputs stay local. A history reset here does not change older copies or remote repositories.
 
@@ -86,4 +106,4 @@ npm test
 
 The default tests use synthetic records and temporary local HTTP servers. They require no personal data. `src/convert.cjs` handles PDF/OCR extraction, `src/records.cjs` parses records, `src/exports.cjs` creates outputs, and `src/server.cjs` provides the browser API. The web interface has no CDN, external fonts or frontend build step.
 
-Any earlier research scripts, documentation and data remaining in an existing working folder are local, ignored files. They are independent of Ward Studio and are not included in Git or the application archive. The public commands are `start`, `convert`, `test` and `release`.
+Any earlier research scripts, documentation and data remaining in an existing working folder are local, ignored files. They are independent of Ward Studio and are not included in Git or the application archive. The public commands are `start`, `convert`, `test`, `build:pages`, `preview:pages` and `release`.

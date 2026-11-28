@@ -6,14 +6,16 @@
     "start": "node src/server.cjs",
     "convert": "node src/cli.cjs",
     "test": "node --test tests/ward-*.test.cjs",
-    "release": "node scripts/package-tool.cjs"
+    "release": "node scripts/package-tool.cjs",
+    "build:pages": "node scripts/build-pages.cjs",
+    "preview:pages": "node scripts/preview-pages.cjs"
   },
   "dependencies": {
     "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "5.4.296",
     "sharp": "^0.35.5",
     "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5",
-    "pdfjs-dist": "5.4.296"
+    "xlsx": "^0.18.5"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -23,6 +25,12 @@
     "web/",
     "README.md",
     "tests/ward-*.test.cjs",
-    "scripts/package-tool.cjs"
-  ]
+    "scripts/package-tool.cjs",
+    "browser/",
+    "scripts/build-pages.cjs",
+    "scripts/preview-pages.cjs"
+  ],
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

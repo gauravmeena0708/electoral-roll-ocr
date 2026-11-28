@@ -9,10 +9,18 @@
 !/web/
 !/tests/
 !/scripts/
+!/browser/
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/pages.yml
 /tests/*
 !/tests/ward-*.test.cjs
 /scripts/*
 !/scripts/package-tool.cjs
+!/scripts/build-pages.cjs
+!/scripts/preview-pages.cjs
 
 # Generated files and local configuration
 node_modules/
