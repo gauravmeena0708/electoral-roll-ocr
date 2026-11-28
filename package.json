@@ -1,0 +1,27 @@
+{
+  "name": "ward-studio",
+  "version": "2.0.0",
+  "description": "Local ward PDF extraction with HTML, Excel, CSV, JSON and text exports",
+  "scripts": {
+    "start": "node src/server.cjs",
+    "convert": "node src/cli.cjs",
+    "test": "node --test tests/ward-*.test.cjs",
+    "release": "node scripts/package-tool.cjs"
+  },
+  "dependencies": {
+    "pdf-parse": "^2.4.5",
+    "sharp": "^0.35.5",
+    "tesseract.js": "^7.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "src/",
+    "web/",
+    "README.md",
+    "tests/ward-studio.test.cjs",
+    "scripts/package-tool.cjs"
+  ]
+}

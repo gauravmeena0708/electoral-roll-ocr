@@ -1,0 +1,25 @@
+# Track only the reusable Ward Studio application.
+# Research files and user data remain local, even with git add .
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/package-lock.json
+!/src/
+!/web/
+!/tests/
+!/scripts/
+/tests/*
+!/tests/ward-studio.test.cjs
+/scripts/*
+!/scripts/package-tool.cjs
+
+# Generated files and local configuration
+node_modules/
+__pycache__/
+*.traineddata
+*.pdf
+*.tgz
+*.log
+.env
+.env.*
