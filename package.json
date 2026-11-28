@@ -12,7 +12,8 @@
     "pdf-parse": "^2.4.5",
     "sharp": "^0.35.5",
     "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "pdfjs-dist": "5.4.296"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -21,7 +22,7 @@
     "src/",
     "web/",
     "README.md",
-    "tests/ward-studio.test.cjs",
+    "tests/ward-*.test.cjs",
     "scripts/package-tool.cjs"
   ]
 }

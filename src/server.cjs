@@ -3,13 +3,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { convert } = require('./convert.cjs');
+const { convertMany, validateSources } = require('./batch.cjs');
 const { validateOptions } = require('./records.cjs');
 const { exportResult } = require('./exports.cjs');
 const MAX_BYTES = 50 * 1024 * 1024;
 const TTL = 60 * 60 * 1000;
 
-function createApp(processPdf = convert) {
+function createApp(processPdf = convert, completedJobs = []) {
   const jobs = new Map();
+  for (const { id,result } of completedJobs.slice(-5)) {
+    if (!/^[a-f0-9-]+$/.test(id) || !Array.isArray(result?.records) || !Array.isArray(result?.pages)) throw Error('Invalid completed job');
+    jobs.set(id,{status:'complete',result,progress:{message:'Conversion complete'},updated:Date.now()});
+  }
   let busy = false;
   const webRoot = path.resolve(__dirname, '../web');
   const server = http.createServer(async (req, res) => {
@@ -30,21 +35,28 @@ function createApp(processPdf = convert) {
         return fs.createReadStream(path.join(webRoot, file)).pipe(res);
       }
       if (req.method === 'POST' && url.pathname === '/api/jobs') {
-        if (busy) return send(429, { error: 'Another PDF is processing. Please wait for it to finish.' });
-        if ((req.headers['content-type'] || '').split(';')[0] !== 'application/pdf') return send(415, { error: 'Upload a PDF file' });
+        if (busy) return send(429, { error: 'Another conversion is processing. Please wait for it to finish.' });
+        const contentType = req.headers['content-type'] || '';
+        if (!['application/pdf','multipart/form-data'].includes(contentType.split(';')[0])) return send(415, { error: 'Upload PDF files' });
         const options = validateOptions(Object.fromEntries(url.searchParams));
-        if (Number(req.headers['content-length']) > MAX_BYTES) return send(413, { error: 'PDF must be at most 50 MB' });
+        if (Number(req.headers['content-length']) > MAX_BYTES + 1024 * 1024) return send(413, { error: 'Selected PDFs must total at most 50 MB' });
         busy = true;
-        let data;
+        let data, sources;
         try {
           const chunks = []; let size = 0;
           for await (const chunk of req) {
             size += chunk.length;
-            if (size > MAX_BYTES) { const error = Error('PDF must be at most 50 MB'); error.status = 413; throw error; }
+            if (size > MAX_BYTES + 1024 * 1024) { const error = Error('Selected PDFs must total at most 50 MB'); error.status = 413; throw error; }
             chunks.push(chunk);
           }
           data = Buffer.concat(chunks);
-          if (!data.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw Error('This file does not have a PDF header');
+          if (contentType.startsWith('multipart/form-data')) {
+            const form = await new Request('http://localhost/upload',{ method:'POST', headers:{ 'Content-Type':contentType },body:data }).formData();
+            const files = form.getAll('pdfs');
+            if (!files.length || files.length > 20 || files.some(file=>typeof file.arrayBuffer !== 'function')) throw Error('Choose between 1 and 20 PDF files');
+            sources = await Promise.all(files.map(async file => ({ name:file.name, data:Buffer.from(await file.arrayBuffer()) })));
+          } else sources = [{ name:url.searchParams.get('filename') || 'ward-roll.pdf', data }];
+          validateSources(sources);
         } catch (error) { busy = false; throw error; }
         if (jobs.size >= 5) {
           const oldest = [...jobs.entries()].find(([, j]) => j.status !== 'processing');
@@ -54,7 +66,7 @@ function createApp(processPdf = convert) {
         const job = { status: 'processing', progress: { message: 'Opening PDF' }, updated: Date.now() };
         jobs.set(id, job);
         send(202, { id });
-        Promise.resolve().then(() => processPdf(data, options, progress => { job.progress = progress; }))
+        Promise.resolve().then(() => convertMany(sources, options, progress => { job.progress = progress; },processPdf))
           .then(result => { job.result = result; job.status = 'complete'; })
           .catch(error => { job.status = 'failed'; job.error = error.message; })
           .finally(() => { job.updated = Date.now(); busy = false; });
@@ -69,8 +81,9 @@ function createApp(processPdf = convert) {
           jobs.delete(match[1]); return send(200, { cleared: true });
         }
         if (req.method === 'GET' && !match[2]) return send(200, { status: job.status, progress: job.progress, error: job.error,
-          summary: job.result && { records: job.result.records.length, pages: job.result.pages.length,
-            emptyPages: job.result.pages.filter(p => !p.records).map(p => p.page), notice: job.result.notice } });
+          summary: job.result && { records: job.result.records.length, pages: job.result.pages.length, files:job.result.sources.length,
+            emptyPages: job.result.pages.filter(p => !p.records).map(p => `${p.sourceFile}: ${p.page}`),
+            reviewPages: job.result.pages.filter(p => p.unreadCards).map(p => `${p.sourceFile}: ${p.page}`), notice: job.result.notice } });
         if (req.method === 'GET' && match[2]) {
           if (job.status !== 'complete') return send(409, { error: 'Job is not complete' });
           const exported = exportResult(job.result, match[2]);

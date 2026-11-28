@@ -8,12 +8,13 @@ const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ward-studio-release-'));
 try {
   for (const dir of ['src', 'web']) fs.cpSync(path.join(root, dir), path.join(stage, dir), { recursive: true });
   fs.mkdirSync(path.join(stage, 'tests'));
-  fs.copyFileSync(path.join(root, 'tests/ward-studio.test.cjs'), path.join(stage, 'tests/ward-studio.test.cjs'));
+  const tests = fs.readdirSync(path.join(root,'tests')).filter(file => /^ward-.*\.test\.cjs$/.test(file));
+  for (const file of tests) fs.copyFileSync(path.join(root,'tests',file),path.join(stage,'tests',file));
   fs.copyFileSync(path.join(root, 'README.md'), path.join(stage, 'README.md'));
   const source = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const manifest = Object.fromEntries(['name', 'version', 'description', 'engines', 'dependencies'].map(key => [key, source[key]]));
   manifest.scripts = { start: source.scripts.start, convert: source.scripts.convert, test: source.scripts.test, release: 'npm pack' };
-  manifest.files = ['src/', 'web/', 'tests/ward-studio.test.cjs', 'README.md'];
+  manifest.files = ['src/', 'web/', ...tests.map(file=>`tests/${file}`), 'README.md'];
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const result = spawnSync(npm, ['pack', '--ignore-scripts', '--pack-destination', root, '--cache', path.join(stage, 'npm-cache')],

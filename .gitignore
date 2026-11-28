@@ -10,7 +10,7 @@
 !/tests/
 !/scripts/
 /tests/*
-!/tests/ward-studio.test.cjs
+!/tests/ward-*.test.cjs
 /scripts/*
 !/scripts/package-tool.cjs
 

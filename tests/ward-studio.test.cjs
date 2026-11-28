@@ -4,6 +4,7 @@ const XLSX = require('xlsx');
 const { parsePage, validateOptions } = require('../src/records.cjs');
 const { exportResult } = require('../src/exports.cjs');
 const { createApp } = require('../src/server.cjs');
+const { detectCards } = require('../src/layout.cjs');
 
 const text = 'Elector Name: Sample Person\nFather Name: Example Parent\nHouse No: 42\nAge: 35 Gender: Female\nElector Name: Second Person\nHusband Name: Another Person\nHouse No: 07\nAge: 55 Gender: Male';
 const makeResult = () => ({ title: '<script>alert(1)</script>', notice: 'Draft extraction', options: {}, sourceSha256: 'test', records: parsePage(text, 4, 'text'), pages: [{ page: 4, method: 'text', text, records: 2, warning: '' }] });
@@ -47,6 +48,38 @@ test('invalid extraction settings fail before processing', () => {
   assert.equal(validateOptions({}).first, 1);
 });
 
+test('short panchayat labels parse cards without consuming relative-name labels or headings', () => {
+  const text = '123 ABC\nनाम: नमूना व्यक्ति          फोटो टेक्स्ट\nपिता का नाम:ःउदाहरण व्यक्ति          फोटो टेक्स्ट\nमकान संख्या: _ ४२\nआयु: ३५ लिंग: पुरूष\n124 DEF\nनाम: दूसरी व्यक्ति\nपति का नाम: दूसरा उदाहरण\nमकान संख्या: ७\nआयु: ४० लिंग: स्त्री';
+  const rows = parsePage(text, 3, 'ocr');
+  assert.equal(rows.length, 2); assert.equal(rows[0].name, 'नमूना व्यक्ति');
+  assert.equal(rows[0].relative, 'उदाहरण व्यक्ति'); assert.equal(rows[0].house, '42');
+  assert.equal(rows[0].gender, 'पुरूष'); assert.equal(rows[1].gender, 'स्त्री');
+  assert.equal(rows[1].name, 'दूसरी व्यक्ति');
+  assert.deepEqual(parsePage('Name: Polling station\nAddress: Somewhere', 1, 'ocr'), []);
+  const [english] = parsePage('Name: Sample Person\nFather Name: Example Parent\nHouse Number: 3\nAge: 40 Sex: M', 2, 'text');
+  assert.equal(english.name, 'Sample Person');
+});
+
+test('ruled grid detection isolates cards in reading order and rejects incomplete grids', () => {
+  const width = 300, height = 400, pixels = Buffer.alloc(width * height, 255);
+  for (const y of [100, 150, 200]) for (let x = 20; x <= 260; x++) pixels[y * width + x] = 0;
+  for (const x of [20, 100, 180, 260]) for (let y = 100; y <= 200; y++) pixels[y * width + x] = 0;
+  const cards = detectCards(pixels, width, height, 3);
+  assert.equal(cards.length, 6); assert.deepEqual(cards.map(c => c.column), [1, 2, 3, 1, 2, 3]);
+  assert.ok(cards[3].top > cards[0].top);
+  assert.deepEqual(detectCards(pixels, width, height, 2), []);
+  assert.deepEqual(detectCards(Buffer.alloc(width * height, 255), width, height, 3), []);
+});
+
+test('grid detection retains grey borders and a partial final row', () => {
+  const width = 300, height = 400, pixels = Buffer.alloc(width * height, 255);
+  for (const y of [100, 150]) for (let x = 20; x <= 260; x++) pixels[y * width + x] = 150;
+  for (const x of [20, 100, 180, 260]) for (let y = 100; y <= 150; y++) pixels[y * width + x] = 150;
+  for (let x = 20; x <= 180; x++) pixels[200 * width + x] = 150;
+  for (const x of [20, 100, 180]) for (let y = 150; y <= 200; y++) pixels[y * width + x] = 150;
+  assert.equal(detectCards(pixels, width, height, 3).length, 5);
+});
+
 test('all exports preserve Unicode, escape HTML and neutralize CSV formulas', () => {
   const result = makeResult();
   result.records[0].name = '=HYPERLINK("evil")';
@@ -54,7 +87,7 @@ test('all exports preserve Unicode, escape HTML and neutralize CSV formulas', ()
   assert.match(exportResult(result, 'csv').data, /'=HYPERLINK/);
   const html = exportResult(result, 'html').data;
   assert.ok(!html.includes('<img src=x')); assert.ok(!html.includes('<script>alert(1)'));
-  assert.match(html, /&lt;img/);
+  assert.match(html, /\\u003cimg/);
   assert.equal(JSON.parse(exportResult(result, 'json').data).records.length, 2);
   assert.match(exportResult(result, 'txt').data, /PDF page 4/);
   const workbook = XLSX.read(exportResult(result, 'xlsx').data, { type: 'buffer' });
@@ -103,5 +136,5 @@ test('failed processing is visible and releases the worker slot', async t => {
   const { id } = await response.json();
   await new Promise(resolve => setTimeout(resolve, 20));
   const job = await (await fetch(`${base}/api/jobs/${id}`)).json();
-  assert.equal(job.status, 'failed'); assert.equal(job.error, 'Unreadable PDF');
+  assert.equal(job.status, 'failed'); assert.match(job.error, /Unreadable PDF/);
 });
