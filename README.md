@@ -1,4 +1,4 @@
-# Ward Studio
+# Electoral Roll OCR
 
 Turn a ward electoral-roll PDF into **searchable HTML, Excel (.xlsx), CSV, JSON and plain text** on your own computer. Upload one or more PDFs through the local browser app, or process files from the command line. Each download combines all selected PDFs into one file for that format. No village names, fixed ward numbers, historical rolls or personal research files are required.
 
@@ -74,7 +74,7 @@ Create a clean, shareable application archive with:
 npm run release
 ```
 
-The release builder copies an explicit allowlist: `src/`, `web/`, the synthetic test suite, `README.md` and package metadata with only the portable application commands. Local PDFs, OCR models, `input/`, `output/`, research scripts and private research documentation are excluded. Inspect the resulting archive with `tar -tzf ward-studio-2.0.0.tgz`.
+The release builder copies an explicit allowlist: `src/`, `web/`, the synthetic test suite, `README.md` and package metadata with only the portable application commands. Local PDFs, OCR models, `input/`, `output/`, research scripts and private research documentation are excluded. Inspect the resulting archive with `tar -tzf electoral-roll-ocr-2.0.0.tgz`.
 
 The repository starts with a fresh application-only history. Root ignore rules allow only application source, package metadata, documentation and synthetic tests to be added. Personal research files, source PDFs and generated outputs stay local. A history reset here does not change older copies or remote repositories.
 
