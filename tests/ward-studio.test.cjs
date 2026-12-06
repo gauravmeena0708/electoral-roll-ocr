@@ -43,6 +43,34 @@ test('English and Hindi cards keep source fields without village corrections', (
   assert.deepEqual(parsePage('Unrecognised table layout', 1, 'text'), []);
 });
 
+test('Hindi OCR recovers damaged relationship labels without changing names or borrowing another field', () => {
+  const makeCard = line => `नाम: मतदाता व्यक्ति\n${line}\nमकान संख्या: 17\nआयु: 48`;
+  for (const [label, relation] of [
+    ['दिता का नाम:', 'पिता'],
+    ['विता का नाम:', 'पिता'],
+    ['पि ता क ा ना मः', 'पिता'],
+    ['प ति का नाम -', 'पति'],
+    ['मा ता का ना म：', 'माता']
+  ]) {
+    const text = makeCard(`${label} ओंकारलाल सैनी`);
+    const [row] = parsePage(text, 1, 'ocr');
+    assert.equal(row.relation, relation);
+    assert.equal(row.relative, 'ओंकारलाल सैनी');
+    assert.ok(row.raw.includes(label));
+    assert.match(row.review, /Relationship label recovered from OCR/);
+    assert.equal(parsePage(text, 1, 'text')[0].relative, '');
+  }
+
+  for (const line of ['दिता का नाम:', 'दिता का नाम: आयु: 34', 'टिप्पणी: दिता का नाम: दूसरा व्यक्ति']) {
+    const [row] = parsePage(makeCard(line), 1, 'ocr');
+    assert.equal(row.relative, '');
+    assert.equal(row.relation, '');
+  }
+  const [preferred] = parsePage(makeCard('दिता का नाम: संदिग्ध नाम\nमाता का नाम: मूल नाम'), 1, 'ocr');
+  assert.equal(preferred.relative, 'मूल नाम');
+  assert.equal(preferred.relation, 'माता');
+});
+
 test('invalid extraction settings fail before processing', () => {
   for (const option of [{ columns: 9 }, { mode: 'bad' }, { language: '../hin' }, { first: 0 }, { first: 4, last: 3 }, { first: 1.5 }]) assert.throws(() => validateOptions(option));
   assert.equal(validateOptions({}).first, 1);

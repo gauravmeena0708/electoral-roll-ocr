@@ -5,13 +5,38 @@ const { parsePage, validateOptions } = require('./records.cjs');
 const { detectCards } = require('./layout.cjs');
 const { enrichResult } = require('./households.cjs');
 const { openMetadata } = require('./pdf-metadata.cjs');
+const { withEpicFallback } = require('./metadata-core.cjs');
 
 async function convert(data, input = {}, progress = () => {}) {
   const options = validateOptions(input);
   const { PDFParse } = require('pdf-parse');
   const pdf = new PDFParse({ data: new Uint8Array(data) });
-  let worker;
+  const root = path.resolve(__dirname, '..');
+  const cachePath = process.env.WARD_OCR_CACHE || require('node:os').tmpdir();
+  const localModels = options.language.split('+').every(lang => fs.existsSync(path.join(root, `${lang}.traineddata`)));
+  const localEnglish = fs.existsSync(path.join(root, 'eng.traineddata'));
+  const workerOptions = { cachePath, ...(localModels ? { langPath: root, gzip: false } : {}) };
+  let worker, epicWorker, epicUnavailable = localModels && !localEnglish;
   let metadata;
+  const recognizeEpic = async (sharp, buffer, header, mode) => {
+    if (epicUnavailable) return '';
+    try {
+      if (options.language !== 'eng' && !epicWorker) {
+        const { createWorker } = require('tesseract.js');
+        const language = localEnglish ? 'eng' : options.language;
+        const settings = localEnglish ? { langPath: root, gzip: false, cachePath } : workerOptions;
+        epicWorker = await createWorker(language, 1, { ...settings, errorHandler: () => {} });
+        if (language !== 'eng') await epicWorker.reinitialize('eng');
+      }
+      const image = await sharp(buffer).extract(header).flatten({ background: '#fff' }).grayscale()
+        .resize(header.width * 2, header.height * 2).extend({ top: 10, bottom: 10, left: 10, right: 10, background: '#fff' })
+        .png().toBuffer();
+      return (await (epicWorker ?? worker).recognize(image, { tessedit_pageseg_mode: mode })).data.text;
+    } catch {
+      epicUnavailable = true;
+      return '';
+    }
+  };
   try {
     const info = await pdf.getInfo();
     const last = options.last ?? info.total;
@@ -30,10 +55,7 @@ async function convert(data, input = {}, progress = () => {}) {
         method = 'ocr';
         if (!worker) {
           const { createWorker } = require('tesseract.js');
-          const root = path.resolve(__dirname, '..');
-          const languages = options.language.split('+');
-          const local = languages.every(lang => fs.existsSync(path.join(root, `${lang}.traineddata`)));
-          worker = await createWorker(options.language, 1, { ...(local ? { langPath: root, gzip: false } : {}), cachePath: process.env.WARD_OCR_CACHE || require('node:os').tmpdir() });
+          worker = await createWorker(options.language, 1, workerOptions);
           // Preserve the wide gap between personal fields and photo placeholders.
           await worker.setParameters({ preserve_interword_spaces: '1' });
         }
@@ -56,10 +78,9 @@ async function convert(data, input = {}, progress = () => {}) {
             const cardText = (await worker.recognize(image)).data.text;
             chunks.push(cardText);
             const found = parsePage(cardText, page, method, column);
-            for (const row of found) {
-              row.card = index + 1;
-              if(found.length===1) Object.assign(row,pageMetadata.forCard(card));
-            }
+            for (const row of found) row.card = index + 1;
+            if (found.length === 1) Object.assign(found[0], await withEpicFallback(pageMetadata.forCard(card), card,
+              (header, mode) => recognizeEpic(sharp, buffer, header, mode)));
             pageRecords.push(...found);
           }
         } else {
@@ -88,7 +109,7 @@ async function convert(data, input = {}, progress = () => {}) {
       createdAt: new Date().toISOString(), options, totalPdfPages: info.total, records, pages,
       notice: 'Draft extraction. Ages are as printed. Household and relative-name links are suggestions for review, not confirmed family relationships.' });
   } finally {
-    try { if (worker) await worker.terminate(); } finally {
+    try { await Promise.all([worker, epicWorker].filter(Boolean).map(ocr => ocr.terminate())); } finally {
       try { if(metadata) await metadata.close(); } finally { await pdf.destroy(); }
     }
   }

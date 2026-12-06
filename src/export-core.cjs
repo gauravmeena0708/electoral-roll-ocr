@@ -2,7 +2,7 @@ const XLSX = require('xlsx');
 const { enrichResult } = require('./households.cjs');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fields = ['page', 'column', 'name', 'relation', 'relative', 'house', 'age', 'gender', 'method', 'review', 'raw',
-  'recordId', 'nameEnglish', 'nameAliases', 'relativeEnglish', 'relativeAliases', 'householdId', 'suggestedLinks', 'contextAliasEvidence', 'sourceFile', 'sourceId', 'ward', 'rollSerial', 'epic', 'mohalla', 'mohallaEnglish', 'section', 'wardEvidence'];
+  'recordId', 'nameEnglish', 'nameAliases', 'relativeEnglish', 'relativeAliases', 'householdId', 'suggestedLinks', 'contextAliasEvidence', 'sourceFile', 'sourceId', 'ward', 'rollSerial', 'epic', 'mohalla', 'mohallaEnglish', 'section', 'wardEvidence', 'epicEvidence'];
 const exportRows = records => records.map(r => ({ ...r, nameAliases:(r.nameAliases || []).join(' | '), relativeAliases:(r.relativeAliases || []).join(' | '),
   suggestedLinks:(r.links || []).map(l => `${l.role}: ${l.target} (${l.status})`).join(' | '), contextAliasEvidence:JSON.stringify(r.contextAliases || []) }));
 const safeCell = value => typeof value === 'string' && /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;

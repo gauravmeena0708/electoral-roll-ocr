@@ -1,13 +1,28 @@
 const {toEnglish}=require('./names.cjs');
 const digits = value => String(value || '').replace(/[०-९]/g,c=>'०१२३४५६७८९'.indexOf(c));
-const epicPattern = /^(?:[A-Z]{2,4}\d{6,12}|[A-Z]{2}\/\d{2}\/\d{3}\/\d{6,12})$/i;
+const epicFormat = String.raw`[A-Z]{2}\s*/\s*\d{2}\s*/\s*\d{3}\s*/\s*\d{6,12}|[A-Z]{2,4}\s*\d{6,12}`;
+const epicPattern = new RegExp(`^(?:${epicFormat})$`, 'i');
+const epicInLine = new RegExp(`(?<![\\w/])(?:${epicFormat})(?![\\w/])`, 'gi');
 
 function cardIdentity(items, bounds, scale=1) {
   const box = Object.fromEntries(Object.entries(bounds).filter(([key])=>['left','top','width','height'].includes(key)).map(([key,value])=>[key,value/scale]));
   const header = items.filter(item => item.x >= box.left-3 && item.x < box.left+box.width && item.y >= box.top-3 && item.y < box.top+box.height*.27);
   const serials = header.filter(item => item.x < box.left+box.width*.25 && /^\d{1,5}$/.test(digits(item.text).trim())).map(item=>digits(item.text).trim());
-  const epics = header.map(item=>item.text.replace(/\s/g,'')).filter(text=>epicPattern.test(text));
-  return { rollSerial:[...new Set(serials)].length===1 ? serials[0] : '', epic:[...new Set(epics)].length===1 ? epics[0].toUpperCase() : '' };
+  const epics = new Set(header.map(item=>item.text.replace(/\s/g,'').toUpperCase()).filter(text=>epicPattern.test(text)));
+  return { rollSerial:[...new Set(serials)].length===1 ? serials[0] : '', epic:epics.size===1 ? [...epics][0] : '' };
+}
+
+async function withEpicFallback(identity, card, recognizeHeader) {
+  if (identity.epic) return {...identity, epicEvidence:'Positioned PDF text'};
+  const {left, top, width, height} = card;
+  // A wider header crop can include a second text line, so allow sparse text on the retry.
+  for (const [fraction, mode] of [[.18, '7'], [.27, '11']]) {
+    const text = await recognizeHeader({left, top, width, height:Math.ceil(height*fraction)}, mode);
+    const candidates = new Set(Array.from(text.matchAll(epicInLine), match=>match[0].replace(/\s/g,'').toUpperCase()));
+    if (candidates.size === 1) return {...identity, epic:[...candidates][0], epicEvidence:'English OCR of card header'};
+    if (candidates.size > 1) break;
+  }
+  return identity;
 }
 
 function sectionLines(items, width, height, cards=[], scale=1) {
@@ -56,4 +71,4 @@ function createMetadataTracker(hash) {
     }};
   };
 }
-module.exports={cardIdentity,sectionLines,createMetadataTracker};
+module.exports={cardIdentity,sectionLines,createMetadataTracker,withEpicFallback};

@@ -1,6 +1,24 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {cardIdentity,sectionLines}=require('../src/pdf-metadata.cjs');
+const {withEpicFallback}=require('../src/metadata-core.cjs');
+
+test('EPIC fallback preserves a positioned reading and uses the wider crop only when needed',async()=>{
+  const card={left:10,top:20,width:200,height:100,column:1};
+  const embedded={rollSerial:'7',epic:'TST0000007'};
+  assert.deepEqual(await withEpicFallback(embedded,card,()=>assert.fail('Embedded EPIC should skip OCR')),
+    {...embedded,epicEvidence:'Positioned PDF text'});
+
+  const missing={rollSerial:'7',epic:''};
+  const calls=[];
+  const result=await withEpicFallback(missing,card,(bounds,mode)=>{
+    calls.push([bounds.height,mode]);
+    return mode==='7' ? '7' : '7    tst 0000007';
+  });
+  assert.deepEqual(calls,[[18,'7'],[27,'11']]);
+  assert.deepEqual(result,{...embedded,epicEvidence:'English OCR of card header'});
+  assert.deepEqual(await withEpicFallback(missing,card,()=> 'TST0000007 QZX0000008'),missing);
+});
 
 test('printed roll serial and EPIC are read from their own card header, not page-local positions or neighbouring cards',()=>{
   const items=[{text:'211',x:10,y:12},{text:'TST0000211',x:45,y:12},{text:'34',x:30,y:80},{text:'212',x:220,y:12},{text:'TST0000212',x:250,y:12}];

@@ -7,7 +7,7 @@ import households from '../src/households.cjs';
 
 const {parsePage,validateOptions}=records;
 const {detectCards}=layout;
-const {createMetadataTracker}=metadata;
+const {createMetadataTracker,withEpicFallback}=metadata;
 const {enrichResult}=households;
 const pdfAssets=new URL(__PDF_ASSET_PATH__,import.meta.url).href;
 const ocrAssets=new URL(__OCR_ASSET_PATH__,import.meta.url).href;
@@ -29,10 +29,14 @@ function grayscale(canvas) {
   for(let p=0;p<gray.length;p++)gray[p]=Math.round(data[p*4]*.2126+data[p*4+1]*.7152+data[p*4+2]*.0722);
   return gray;
 }
-async function crop(canvas,bounds) {
-  const target=new OffscreenCanvas(bounds.width,bounds.height),ctx=target.getContext('2d');
-  ctx.drawImage(canvas,bounds.left,bounds.top,bounds.width,bounds.height,0,0,bounds.width,bounds.height);
-  const pixels=ctx.getImageData(0,0,bounds.width,bounds.height);
+async function crop(canvas,bounds,scale=1,padding=0) {
+  const width=bounds.width*scale,height=bounds.height*scale;
+  const target=new OffscreenCanvas(width+2*padding,height+2*padding),ctx=target.getContext('2d');
+  ctx.fillStyle='#fff';
+  ctx.fillRect(0,0,target.width,target.height);
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(canvas,bounds.left,bounds.top,bounds.width,bounds.height,padding,padding,width,height);
+  const pixels=ctx.getImageData(0,0,target.width,target.height);
   for(let p=0;p<pixels.data.length;p+=4){const g=Math.round(pixels.data[p]*.2126+pixels.data[p+1]*.7152+pixels.data[p+2]*.0722);pixels.data[p]=pixels.data[p+1]=pixels.data[p+2]=g;}
   ctx.putImageData(pixels,0,0);
   const image=new Uint8Array(await (await target.convertToBlob({type:'image/png'})).arrayBuffer());
@@ -46,19 +50,40 @@ export async function processFiles(sources,input,progress,signal) {
   if(sources.reduce((n,s)=>n+s.data.byteLength,0)>50*1024*1024)throw Error('Selected PDFs must total at most 50 MB');
   for(const source of sources)if(!new TextDecoder('latin1').decode(new Uint8Array(source.data,0,Math.min(1024,source.data.byteLength))).includes('%PDF-'))throw Error(`${source.name}: file does not have a PDF header`);
   const completed=[];
-  let ocr,processed=0;
-  const terminate=()=>{if(ocr)void ocr.terminate().catch(()=>{});};
+  let ocr,epicWorker,epicUnavailable=false,processed=0;
+  const workerOptions={workerPath:ocrAssets+'worker.min.js',corePath:ocrAssets+'core/',langPath:languages,
+    gzip:true,workerBlobURL:false,cacheMethod:'write'};
+  const stopWorkers=()=>Promise.all([ocr,epicWorker].filter(Boolean).map(w=>w.terminate().catch(()=>{})));
+  const terminate=()=>{void stopWorkers();};
   signal?.addEventListener('abort',terminate,{once:true});
   const worker=async emit=>{
     check(signal);
     if(!ocr){
       emit({message:'Loading OCR engine and language files'});
-      ocr=await createWorker(options.language,1,{workerPath:ocrAssets+'worker.min.js',corePath:ocrAssets+'core/',langPath:languages,
-        gzip:true,workerBlobURL:false,cacheMethod:'write',logger:()=>{}});
+      ocr=await createWorker(options.language,1,workerOptions);
       check(signal);
       await ocr.setParameters({preserve_interword_spaces:'1'});
     }
     return ocr;
+  };
+  const recognizeEpic=async (canvas,header,mode)=>{
+    check(signal);
+    if(epicUnavailable)return '';
+    try {
+      if(options.language!=='eng' && !epicWorker){
+        epicWorker=await createWorker(options.language,1,{...workerOptions,errorHandler:()=>{}});
+        check(signal);
+        await epicWorker.reinitialize('eng');
+      }
+      check(signal);
+      const image=await crop(canvas,header,2,10);
+      check(signal);
+      return (await (epicWorker??ocr).recognize(image,{tessedit_pageseg_mode:mode})).data.text;
+    } catch {
+      epicUnavailable=true;
+      check(signal);
+      return '';
+    }
   };
   try {
     for(const [index,source] of sources.entries()) {
@@ -113,7 +138,9 @@ export async function processFiles(sources,input,progress,signal) {
                   check(signal);pageProgress(`card ${cardIndex+1} of ${cards.length}`);
                   const reading=(await recognizer.recognize(await crop(canvas,card))).data.text;chunks.push(reading);
                   const rows=parsePage(reading,number,method,card.column);
-                  for(const row of rows){row.card=cardIndex+1;if(rows.length===1)Object.assign(row,info.forCard(card));}
+                  for(const row of rows)row.card=cardIndex+1;
+                  if(rows.length===1)Object.assign(rows[0],await withEpicFallback(info.forCard(card),card,
+                    (header,mode)=>recognizeEpic(canvas,header,mode)));
                   found.push(...rows);
                 }
               } else {
@@ -149,5 +176,5 @@ export async function processFiles(sources,input,progress,signal) {
       sourceSha256:completed.length===1?completed[0].sha256:await sha256(JSON.stringify(sourcesMeta)),
       totalPdfPages:completed.reduce((n,s)=>n+s.totalPdfPages,0),records:completed.flatMap(s=>s.records),pages:completed.flatMap(s=>s.pages),
       notice:'Draft extraction processed on your device. Ages are as printed. Household links require review; no records or addresses are merged across PDFs.'});
-  } finally {signal?.removeEventListener('abort',terminate);if(ocr)await ocr.terminate().catch(()=>{});}
+  } finally {signal?.removeEventListener('abort',terminate);await stopWorkers();}
 }

@@ -135,7 +135,7 @@
     box.append(grid);
     if(r.links?.length) {box.append(el('h3','','Suggested links · review required'));for(const link of r.links){const other=byId.get(link.target);const p=el('p'),button=el('button','secondary',`${link.role}: ${other?.nameEnglish || other?.name || link.target} (${link.status})`);button.dataset.jump=link.target;p.append(button,el('p','subtle',link.reason));box.append(p);}}
     if(houses.has(r.householdId))box.append(memberList(r));
-    const evidence=el('details');evidence.append(el('summary','','Source readings & search alternatives'),el('p','subtle',`Internal record ID: ${r.recordId}. Ward evidence: ${r.wardEvidence || 'Not read'}. Mohalla header: ${r.mohallaPage ? `PDF page ${r.mohallaPage}`:'Not read'}.`),el('p','','Name alternatives: '+(r.nameAliases || []).join(' · ')),el('p','','Relative alternatives: '+(r.relativeAliases || []).join(' · ')),el('p','subtle',r.review),el('pre','',r.raw));
+    const evidence=el('details');evidence.append(el('summary','','Source readings & search alternatives'),el('p','subtle',`Internal record ID: ${r.recordId}. Ward evidence: ${r.wardEvidence || 'Not read'}. ${r.epicEvidence ? `EPIC evidence: ${r.epicEvidence}. ` : ''}Mohalla header: ${r.mohallaPage ? `PDF page ${r.mohallaPage}`:'Not read'}.`),el('p','','Name alternatives: '+(r.nameAliases || []).join(' · ')),el('p','','Relative alternatives: '+(r.relativeAliases || []).join(' · ')),el('p','subtle',r.review),el('pre','',r.raw));
     if(r.contextAliases?.length)evidence.append(el('pre','',JSON.stringify(r.contextAliases,null,2)));box.append(evidence);
     const dialog=$('profile');if(!dialog.open){opener=document.activeElement;dialog.showModal();}
   }
